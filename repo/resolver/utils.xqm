@@ -275,7 +275,7 @@ declare function utils:getResourcesInfo(
           else
             concat($G:base_uri, "/api/dts/collection?id=", $parentIds, "{&amp;nav}")
       }</pair>
-      <pair name="navigation">{concat($G:base_uri, "/api/dts/document?resource=", $resourceId, "{&amp;ref,down,start,end}")}</pair>
+      <pair name="navigation">{concat($G:base_uri, "/api/dts/navigation?resource=", $resourceId, "{&amp;ref,down,start,end}")}</pair>
       <pair name="citationTrees" type="object">
         <pair name="@type">CitationTree</pair>
         {
@@ -706,18 +706,20 @@ declare function utils:getMandatory(
 declare function utils:getCitationTrees(
   $node as element()
 ) as element(pair) {
-  <pair name="citeStructure" type="object">{
+  <pair name="citeStructure" type="array">{
     for $cite in $node/*:citeStructure
     let $citeType := normalize-space($cite/@unit)
     return
-      (
-        <pair name="@type">CiteStructure</pair>,
-        if ($citeType) 
-        then <pair name="citeType">{$citeType}</pair>
-        else <pair name="citeType" type="null"/>,
-        if ($cite/*:citeStructure)
-        then utils:getCitationTrees($cite)
-      )
+      <item type="object">
+        <pair name="@type">CiteStructure</pair>
+        {
+          if ($citeType) 
+          then <pair name="citeType">{$citeType}</pair>
+          else <pair name="citeType" type="null"/>,
+          if ($cite/*:citeStructure)
+          then utils:getCitationTrees($cite)
+        }
+      </item>
   }</pair>
 };
   
