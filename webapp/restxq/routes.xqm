@@ -33,15 +33,18 @@ declare
 function routes:entryPoint() {
   let $base-uri := substring-before(request:uri(), "/api")
   return
-  <json type="object">    
-    <pair name="@context">https://dtsapi.org/context/v1.0.json</pair>
-    <pair name="dtsVersion">1.0</pair>
-    <pair name="@id">/api/dts</pair>
-    <pair name="@type">EntryPoint</pair>
-    <pair name="collection">{ concat($base-uri, "/api/dts/collection/{?id,nav}") }</pair>
-    <pair name="navigation">{ concat($base-uri, "/api/dts/navigation/{?resource,ref,start,end,down,tree}") }</pair>
-    <pair name="document">{ concat($base-uri, "/api/dts/document/{?resource,ref,start,end,tree,mediaType}") }</pair>
-  </json>
+    (
+      web:response-header(map { }, $utils:cors-headers),
+      <json type="object">    
+        <pair name="@context">https://dtsapi.org/context/v1.0.json</pair>
+        <pair name="dtsVersion">1.0</pair>
+        <pair name="@id">/api/dts</pair>
+        <pair name="@type">EntryPoint</pair>
+        <pair name="collection">{ concat($base-uri, "/api/dts/collection/{?id,nav}") }</pair>
+        <pair name="navigation">{ concat($base-uri, "/api/dts/navigation/{?resource,ref,start,end,down,tree}") }</pair>
+        <pair name="document">{ concat($base-uri, "/api/dts/document/{?resource,ref,start,end,tree,mediaType}") }</pair>
+      </json>
+    )
 };
 
 (:~  
@@ -73,6 +76,7 @@ function routes:collections(
   $nav as xs:string,
   $filter
 ) {
+  web:response-header(map { }, $utils:cors-headers),
   if (db:exists($G:dots))
   then 
     if ($id)
@@ -142,25 +146,29 @@ function routes:navigation(
       web:error(400, $message)
   else
     let $dbName := normalize-space(db:get($G:dots)//dots:member/node()[@dtsResourceId = $resource]/@dbName)
-    let $code := fn() {
-      if ($dbName != "") 
-      then 
-        if($down != -2)
-        then
-          utils:navigation($resource, $ref, $start, $end, $tree, $filter, $down) 
-        else
-          let $query := request:query()
-          return
-            if (contains($query, "ref=") or contains($query, "start=") or contains($query, "filter="))
-            then
-              utils:navigation($resource, $ref, $start, $end, $tree, $filter, $down) 
-            else
-              web:redirect(concat("/api/dts/navigation?", request:query(), "&amp;down=1"))
+    return
+      if ($dbName = "")
+      then http_error:badIdResource(xs:string($resource))
       else
-        http_error:badIdResource(xs:string($resource))    
-}
-    let $key := request:query()
-    return cache:cache($dbName, $resource, replace($key, '\W', '_'), $code)
+        let $query := request:query()
+        return
+          if ($down = -2 and not(contains($query, "ref=") or contains($query, "start=") or contains($query, "filter=")))
+          then
+            (: redirection vers down=1, avec les en-têtes CORS : un navigateur vérifie CORS à chaque étape :)
+            <rest:response>
+              <http:response status="302" message="Found">
+                <http:header name="Location" value="{ concat('/api/dts/navigation?', $query, '&amp;down=1') }"/>
+                { utils:cors-http-headers() }
+              </http:response>
+            </rest:response>
+          else
+            let $code := fn() { utils:navigation($resource, $ref, $start, $end, $tree, $filter, $down) }
+            let $key := request:query()
+            return
+              (
+                web:response-header(map { }, $utils:cors-headers),
+                cache:cache($dbName, $resource, replace($key, '\W', '_'), $code)
+              )
 };
 
 (:~ 
@@ -238,6 +246,7 @@ function routes:document(
                 <http:response status="200">
                   <http:header name="Content-Type" value="{concat($f, '; charset=utf-8')}"/>
                   {if ($media-type = 'application/tei+xml') then <http:header name="Accept" value="application/tei+xml"/>}
+                  { utils:cors-http-headers() }
                 </http:response>
               </rest:response>,
               $serialisation

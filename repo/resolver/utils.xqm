@@ -18,11 +18,33 @@ declare namespace dts = "https://w3id.org/dts/api#";
 declare namespace dct = "http://purl.org/dc/terms/";
 declare namespace tei = "http://www.tei-c.org/ns/1.0";
 
-(:~  
- : Cette variable permet de choisir l'identifiant d'une collection "racine" (pour le endpoint Collection sans paramètre d'identifiant)
- : @todo pouvoir choisir l'identifiant de collection Route à un autre endroit? (le title du endpoint collection sans paramètres)
- : à déplacer dans globals.xqm ou dans un CLI?
+
+(:~ 
+ : Cette variable regroupe les en-têtes HTTP CORS (Cross-Origin Resource Sharing) ajoutés aux réponses de l'API DTS, 
+ : afin que les clients web hébergés sur une autre origine puissent lire les réponses.
+ : Chaque entrée associe le nom d'un en-tête à sa valeur. Modifier cette variable suffit à changer la politique CORS de toutes les routes.
+ : @see https://developer.mozilla.org/fr/docs/Web/HTTP/CORS
+ : @see utils.xqm;utils:cors-http-headers
  :)
+declare variable $utils:cors-headers as map(*) := map {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
+  'Access-Control-Expose-Headers': 'Link, Content-Type'
+};
+
+(:~ 
+ : Cette fonction transforme la map des en-têtes CORS $utils:cors-headers en éléments http:header, 
+ : à insérer dans un http:response lorsqu'une route construit elle-même son rest:response (statut, Content-Type…).
+ : Pour une route qui ne construit pas de rest:response, il est plus simple d'utiliser web:response-header(map { }, $utils:cors-headers).
+ : @return séquence d'éléments http:header, un par en-tête CORS, pour être intégrés à un rest:response
+ : @see utils.xqm;$utils:cors-headers
+ :)
+declare function utils:cors-http-headers() as element(http:header)* {
+  map:for-each($utils:cors-headers, function($name, $value) {
+    <http:header name="{ $name }" value="{ $value }"/>
+  })
+};
 
 (: ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ 
 Fonctions d'entrée dans le endPoint "Collection" de l'API DTS
