@@ -364,7 +364,7 @@ declare function utils:tree(
  : @todo revoir bug sur dts:extensions qui apparaît même si rien
  : @todo revoir <pair name="parent"></pair> => ajouter un attribut @parentResource sur les fragments
  :)
-declare function utils:refNavigation(
+(: declare function utils:refNavigation(
   $resourceId as xs:string,
   $ref as xs:string,
   $down as xs:integer,
@@ -380,7 +380,7 @@ declare function utils:refNavigation(
     else
   let $level := xs:integer($fragment/@level[1])
   let $maxCiteDepth := xs:integer($fragment/@maxCiteDepth)
-  let $followingFrag := xs:integer($fragment/following::dots:fragment[@level = $level][@resourceId = $resourceId][1]/@node-id)
+  let $followingFrag := xs:integer(($fragment/following::dots:fragment[@resourceId = $resourceId][xs:integer(@level) <= xs:integer($fragment/@level)])[1]/@node-id)
   let $nodeId := xs:integer($fragment/@node-id)
   let $refInfos := utils:getFragmentInfo($fragment)
   let $members :=
@@ -392,7 +392,7 @@ declare function utils:refNavigation(
         let $nodeIdMember := xs:integer($member/@node-id)
         return
           if ($down = -1)
-          then $nodeIdMember >= $nodeId and $nodeIdMember < $followingFrag 
+          then $nodeIdMember >= $nodeId and (empty($followingFrag)or $nodeIdMember < $followingFrag)
           else
             let $maxLevel := if ($down + $level > $maxCiteDepth) then $maxCiteDepth else $down + $level
             return
@@ -438,6 +438,69 @@ declare function utils:refNavigation(
       }
       {$context}
     </json>
+}; :)
+declare function utils:refNavigation(
+  $resourceId as xs:string,
+  $ref as xs:string,
+  $down as xs:integer,
+  $filter
+) {
+  let $projectName := utils_dots:getDbName($resourceId)
+  let $resource := utils_dots:getDocInRegister($projectName, $resourceId)
+  let $url := concat($G:base_uri, "/api/dts/navigation?id=", $resourceId, "&amp;ref=", $ref)
+  let $fragment := utils:getFragment($projectName, $resourceId, map { "ref": $ref })
+  return
+    if (not($fragment))
+    then web:error(404, "Error 404 : Not Found")
+    else
+      let $level := xs:integer($fragment/@level[1])
+      let $maxCiteDepth := xs:integer($fragment/@maxCiteDepth)
+      let $nodeId := xs:integer($fragment/@node-id)
+      let $refInfos := utils:getFragmentInfo($fragment)
+      let $register := db:get($projectName, $G:fragmentsRegister)
+      let $frags := db:attribute($projectName, $resourceId, 'resourceId')/parent::dots:fragment[parent::dots:member][root() is $register]
+      let $end := min($frags[xs:integer(@node-id) > $nodeId][xs:integer(@level) <= $level]! xs:integer(@node-id))
+      let $subtree := $frags[xs:integer(@node-id) >= $nodeId][empty($end) or xs:integer(@node-id) < $end]
+      let $members :=
+        if ($down = 0)
+        then
+          if ($fragment/@parentNodeRef)
+          then $frags[@parentNodeRef = $fragment/@parentNodeRef]
+          else $frags[not(@parentNodeRef)]
+        else if ($down = -1)
+        then $subtree
+        else if ($down > 0)
+        then
+          let $maxLevel := min(($level + $down, $maxCiteDepth))
+          return $subtree[xs:integer(@level) <= $maxLevel]
+        else ()   (: $down = -2 : paramètre absent :)
+      let $membersFiltered :=
+        if ($filter)
+        then utils:filters($members, $filter)
+        else $members
+      let $response :=
+        for $item in $membersFiltered
+        let $itemInfo := utils:getFragmentInfo($item)
+        return
+          <item type="object">{$itemInfo}</item>
+      let $context := utils:getContext($projectName, $response)
+      return
+        <json type="object">
+          <pair name="dtsVersion">1.0</pair>
+          <pair name="@id">{$url}</pair>
+          <pair name="@type">Navigation</pair>
+          {utils:getResourcesInfo($projectName, $resource),
+          <pair name="ref" type="object">{$refInfos}</pair>}
+          {
+            if ($response) 
+            then <pair name="member" type="array">{$response}</pair> 
+            else 
+              <pair name="member" type="array">
+                <item type="object">{$refInfos}</item>
+              </pair>
+          }
+          {$context}
+        </json>
 };
 
 (:~ 
